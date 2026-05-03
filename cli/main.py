@@ -596,6 +596,17 @@ def get_user_selections():
         )
         anthropic_effort = ask_anthropic_effort()
 
+    # Step 9: LLM timeout for local inference providers
+    llm_timeout = None
+    if provider_lower in ("custom_openai", "ollama"):
+        console.print(
+            create_question_box(
+                "Step 9: Request Timeout",
+                "Set timeout in seconds for LLM API calls (increase for slow local models)"
+            )
+        )
+        llm_timeout = ask_llm_timeout()
+
     return {
         "ticker": selected_ticker,
         "analysis_date": analysis_date,
@@ -609,6 +620,7 @@ def get_user_selections():
         "openai_reasoning_effort": reasoning_effort,
         "anthropic_effort": anthropic_effort,
         "output_language": output_language,
+        "llm_timeout": llm_timeout,
     }
 
 
@@ -930,6 +942,10 @@ def run_analysis(checkpoint: bool = False):
     # First get all user selections
     selections = get_user_selections()
 
+    # Persist LLM selections for next run
+    from cli.preferences import save_preferences
+    save_preferences(selections)
+
     # Create config with selected research depth
     config = DEFAULT_CONFIG.copy()
     config["max_debate_rounds"] = selections["research_depth"]
@@ -943,6 +959,7 @@ def run_analysis(checkpoint: bool = False):
     config["openai_reasoning_effort"] = selections.get("openai_reasoning_effort")
     config["anthropic_effort"] = selections.get("anthropic_effort")
     config["output_language"] = selections.get("output_language", "English")
+    config["llm_timeout"] = selections.get("llm_timeout")
     config["checkpoint_enabled"] = checkpoint
 
     # Create stats callback handler for tracking LLM/tool calls
@@ -1155,6 +1172,16 @@ def run_analysis(checkpoint: bool = False):
         # Get final state and decision
         final_state = trace[-1]
         decision = graph.process_signal(final_state["final_trade_decision"])
+
+        # Persist decision log and state (the CLI streams directly and
+        # bypasses TradingAgentsGraph._run_graph which normally does this)
+        graph.ticker = selections["ticker"]
+        graph._log_state(selections["analysis_date"], final_state)
+        graph.memory_log.store_decision(
+            ticker=selections["ticker"],
+            trade_date=selections["analysis_date"],
+            final_trade_decision=final_state["final_trade_decision"],
+        )
 
         # Update all agent statuses to completed
         for agent in message_buffer.agent_status:
