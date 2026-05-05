@@ -1153,8 +1153,10 @@ def run_analysis(checkpoint: bool = False):
             trace.append(chunk)
 
         # Get final state and decision
-        final_state = trace[-1]
-        decision = graph.process_signal(final_state["final_trade_decision"])
+        final_state = {}
+        for chunk in trace:
+            final_state.update(chunk)
+        decision = graph.process_signal(final_state.get("final_trade_decision", ""))
 
         # Update all agent statuses to completed
         for agent in message_buffer.agent_status:
